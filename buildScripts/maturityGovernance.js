@@ -210,15 +210,18 @@ async function patchGrace(client, graceId, values) {
     });
 }
 
+// Write the revocation before emailing the developer. If the database rejects the
+// write, the run fails without sending a "Verification revoked" email for a tool
+// that is still Verified, and the grace row stays active so the next run retries.
 async function revokeImmediately(client, tool, reason, now) {
-    await client.notify(tool, reason);
     await patchMaturity(client, tool.id, reason, now);
+    await client.notify(tool, reason);
 }
 
 async function expireGrace(client, tool, grace, reason, now) {
-    await client.notify(tool, reason, { deadlineAt: grace.deadline_at });
-    await patchGrace(client, grace.id, { status: "expired_badge_removed" });
     await patchMaturity(client, tool.id, reason, now);
+    await patchGrace(client, grace.id, { status: "expired_badge_removed" });
+    await client.notify(tool, reason, { deadlineAt: grace.deadline_at });
 }
 
 async function createBugGrace(client, tool, health, now) {

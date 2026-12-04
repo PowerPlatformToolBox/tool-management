@@ -30,6 +30,8 @@ Before deploying CVE grace handling, confirm the live table matches the supplied
 
 Possible events are `cve_grace_started`, `revoked_grace_expired_cve`, `revoked_csp_exception`, `bug_health_grace_started`, `revoked_grace_expired_bug_health`, `api_breaking_change_grace_started`, and `revoked_grace_expired_api_breaking`.
 
+For a revocation, the job writes the tool's Unverified status first and requests the `revoked_*` email last. If the database rejects the write, no revocation email is sent and the grace row stays active, so the next run tries again.
+
 Run `DRY_RUN=true node buildScripts/maturityGovernance.js` first to inspect decisions without writes or emails. `NOTIFICATION_API_URL` and its secret are not required when `DRY_RUN=true`. Local fixtures replace only npm audit and GitHub issue responses; Supabase reads and writes remain real.
 
 ## Reset the test tool
