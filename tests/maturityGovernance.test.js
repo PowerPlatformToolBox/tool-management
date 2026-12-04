@@ -110,9 +110,29 @@ test("unresolved CVE revokes after its grace period expires", async () => {
         { id: "grace-cve", deadline_at: "2026-08-28T00:00:00.000Z", related_detail: {} },
     ]]);
     await processTool(client, makeTool(), grace, NOW, { audit: vulnerableAudit, issues: [] });
-    assert.equal(client.calls[0].event, "revoked_grace_expired_cve");
-    assert.equal(client.calls[1].body.status, "expired_badge_removed");
+    assert.equal(client.calls[0], maturityUpdate(client));
     assert.equal(maturityUpdate(client).body.last_change_reason, "revoked_grace_expired_cve");
+    assert.equal(client.calls[1].body.status, "expired_badge_removed");
+    assert.equal(client.calls[2].event, "revoked_grace_expired_cve");
+});
+
+test("a rejected revocation sends no email and leaves the grace period active", async () => {
+    const client = makeClient();
+    const supabase = client.supabase;
+    client.supabase = async (path, options) => {
+        if (path.startsWith("tool_maturity?")) throw new Error("PATCH tool_maturity failed (400): 23514");
+        return supabase(path, options);
+    };
+    const grace = new Map([[
+        "cve",
+        { id: "grace-cve", deadline_at: "2026-08-28T00:00:00.000Z", related_detail: {} },
+    ]]);
+    await assert.rejects(
+        processTool(client, makeTool(), grace, NOW, { audit: vulnerableAudit, issues: [] }),
+        /23514/,
+    );
+    assert.equal(client.calls.some((call) => call.type === "notify"), false);
+    assert.equal(client.calls.some((call) => call.path === "tool_grace_periods?id=eq.grace-cve"), false);
 });
 
 test("active CVE grace period sends its start notification only once", async () => {
@@ -134,8 +154,9 @@ test("new CSP exception immediately revokes and requests an email", async () => 
     const client = makeClient();
     const tool = makeTool({ csp_exceptions: { "api.example.com": "API", "new.example.com": "New" } });
     await processTool(client, tool, new Map(), NOW, { audit: cleanAudit, issues: [] });
+    assert.equal(client.calls[0], maturityUpdate(client));
     assert.equal(maturityUpdate(client).body.last_change_reason, "revoked_csp_exception");
-    assert.equal(client.calls[0].event, "revoked_csp_exception");
+    assert.equal(client.calls[1].event, "revoked_csp_exception");
 });
 
 test("bug-health breach starts one two-week grace period and requests an email", async () => {
@@ -162,9 +183,10 @@ test("expired bug-health grace revokes and closes the grace period", async () =>
     const grace = new Map([["bug_health", { id: "grace-1", deadline_at: "2026-08-28T00:00:00.000Z" }]]);
     const issue = { created_at: "2026-07-01T00:00:00.000Z", first_maintainer_response_at: null };
     await processTool(client, makeTool(), grace, NOW, { audit: cleanAudit, issues: [issue] });
-    assert.equal(client.calls[0].event, "revoked_grace_expired_bug_health");
-    assert.equal(client.calls[1].body.status, "expired_badge_removed");
+    assert.equal(client.calls[0], maturityUpdate(client));
     assert.equal(maturityUpdate(client).body.last_change_reason, "revoked_grace_expired_bug_health");
+    assert.equal(client.calls[1].body.status, "expired_badge_removed");
+    assert.equal(client.calls[2].event, "revoked_grace_expired_bug_health");
 });
 
 test("expired API breaking-change grace revokes before other checks", async () => {
@@ -175,9 +197,10 @@ test("expired API breaking-change grace revokes before other checks", async () =
         related_detail: {},
     }]]);
     await processTool(client, makeTool(), grace, NOW, { audit: cleanAudit, issues: [] });
-    assert.equal(client.calls[0].event, "revoked_grace_expired_api_breaking");
-    assert.equal(client.calls[1].body.status, "expired_badge_removed");
+    assert.equal(client.calls[0], maturityUpdate(client));
     assert.equal(maturityUpdate(client).body.last_change_reason, "revoked_grace_expired_api_breaking");
+    assert.equal(client.calls[1].body.status, "expired_badge_removed");
+    assert.equal(client.calls[2].event, "revoked_grace_expired_api_breaking");
 });
 
 test("active API breaking-change grace notifies once and records the marker", async () => {
