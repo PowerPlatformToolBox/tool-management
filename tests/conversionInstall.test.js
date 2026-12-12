@@ -133,6 +133,46 @@ fi
     }
 });
 
+for (const [workflow, idExpression, versionExpression] of [
+    ["convert-tool.yml", "${{ steps.build.outputs.id }}", "${{ steps.build.outputs.version }}"],
+    ["update-convert-tool.yml", "${{ steps.metadata.outputs.id }}", "${{ inputs.version }}"],
+]) {
+    test(`${workflow} archives the distribution and optional root pptb.config.json`, () => {
+        const source = readFileSync(path.join(__dirname, "../.github/workflows", workflow), "utf8");
+        const step = source.split("- name: Create distribution archive\n")[1].split("- name: Generate checksum\n")[0];
+        const script = step.split("run: |\n")[1].replace(/^ {18}/gm, "")
+            .replaceAll(idExpression, "example")
+            .replaceAll(versionExpression, "1.0.0");
+        for (const hasConfig of [true, false]) {
+            const directory = mkdtempSync(path.join(tmpdir(), "tool-distribution-"));
+            try {
+                const packageDirectory = path.join(directory, "package");
+                mkdirSync(path.join(packageDirectory, "dist"), { recursive: true });
+                mkdirSync(path.join(packageDirectory, "node_modules/dependency"), { recursive: true });
+                writeFileSync(path.join(packageDirectory, "package.json"), "{}");
+                writeFileSync(path.join(packageDirectory, "dist/app.js"), "app");
+                writeFileSync(path.join(packageDirectory, "node_modules/dependency/index.js"), "dependency");
+                writeFileSync(path.join(packageDirectory, "not-included.txt"), "other");
+                const config = '{"agents":{"test":true}}\n';
+                if (hasConfig) {
+                    writeFileSync(path.join(packageDirectory, "pptb.config.json"), config);
+                }
+                execFileSync("bash", ["-e", "-c", script], { cwd: directory, stdio: "pipe" });
+                const archive = path.join(directory, "example-1.0.0.tar.gz");
+                const entries = execFileSync("tar", ["-tzf", archive], { encoding: "utf8" }).trim().split("\n").sort();
+                const expected = ["package.json", "dist/", "dist/app.js"];
+                if (hasConfig) expected.push("pptb.config.json");
+                assert.deepEqual(entries, expected.sort());
+                if (hasConfig) {
+                    assert.equal(execFileSync("tar", ["-xOzf", archive, "pptb.config.json"], { encoding: "utf8" }), config);
+                }
+            } finally {
+                rmSync(directory, { recursive: true, force: true });
+            }
+        }
+    });
+}
+
 for (const workflow of ["convert-tool.yml", "update-convert-tool.yml"]) {
     test(`${workflow} installs legacy packages without resolving peers or running lifecycle scripts`, () => {
         const source = readFileSync(path.join(__dirname, "../.github/workflows", workflow), "utf8");
