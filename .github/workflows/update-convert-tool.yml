@@ -125,9 +125,13 @@ jobs:
                   find . -name "*.ts" ! -name "*.d.ts" -delete
 
                   # Create archive
+                  FILES=(package.json dist/)
+                  if [ -f pptb.config.json ]; then
+                    FILES+=(pptb.config.json)
+                  fi
                   tar -czf ../${{ steps.metadata.outputs.id }}-${{ inputs.version }}.tar.gz \
                     --exclude=node_modules/.bin \
-                    .
+                    "${FILES[@]}"
 
                   cd ..
 
